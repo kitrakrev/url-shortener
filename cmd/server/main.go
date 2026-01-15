@@ -2,21 +2,31 @@ package main
 
 import (
 	"flag"
-	"fmt"
 	"log"
 	"net/http"
+	"os"
+
+	"url-shortener/internal/handler"
+	"url-shortener/internal/storage"
 )
 
 func main() {
 	port := flag.String("port", "8080", "Server port")
+	baseURL := flag.String("base-url", "http://localhost:8080", "Base URL for short links")
 	flag.Parse()
 
-	http.HandleFunc("/health", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprintf(w, `{"status":"ok"}`)
-	})
+	store := storage.NewMemoryStore()
+	h := handler.NewHandler(store, nil, "node-1", *baseURL)
+
+	http.HandleFunc("/api/shorten", h.ShortenURL)
+	http.HandleFunc("/api/stats/", h.Stats)
+	http.HandleFunc("/health", h.HealthCheck)
+	http.HandleFunc("/", h.RedirectURL)
 
 	addr := ":" + *port
 	log.Printf("URL Shortener starting on %s", addr)
-	log.Fatal(http.ListenAndServe(addr, nil))
+	if err := http.ListenAndServe(addr, nil); err != nil {
+		log.Fatalf("Server failed: %v", err)
+		os.Exit(1)
+	}
 }
