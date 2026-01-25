@@ -6,17 +6,24 @@ import (
 	"net/http"
 	"os"
 
+	"url-shortener/internal/consistent"
 	"url-shortener/internal/handler"
 	"url-shortener/internal/storage"
 )
 
 func main() {
-	port := flag.String("port", "8080", "Server port")
-	baseURL := flag.String("base-url", "http://localhost:8080", "Base URL for short links")
+	var (
+		port    = flag.String("port", "8080", "Server port")
+		nodeID  = flag.String("node", "node-1", "Node identifier")
+		baseURL = flag.String("base-url", "http://localhost:8080", "Base URL for short links")
+	)
 	flag.Parse()
 
 	store := storage.NewMemoryStore()
-	h := handler.NewHandler(store, nil, "node-1", *baseURL)
+	ring := consistent.NewRing(150)
+	ring.AddNode(*nodeID)
+
+	h := handler.NewHandler(store, ring, *nodeID, *baseURL)
 
 	http.HandleFunc("/api/shorten", h.ShortenURL)
 	http.HandleFunc("/api/stats/", h.Stats)
@@ -24,7 +31,7 @@ func main() {
 	http.HandleFunc("/", h.RedirectURL)
 
 	addr := ":" + *port
-	log.Printf("URL Shortener starting on %s", addr)
+	log.Printf("URL Shortener starting on %s (Node: %s)", addr, *nodeID)
 	if err := http.ListenAndServe(addr, nil); err != nil {
 		log.Fatalf("Server failed: %v", err)
 		os.Exit(1)
