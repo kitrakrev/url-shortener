@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: url-shortener-config
+  namespace: url-shortener
+data:
+  NODE_ID: "url-shortener-prod"
+  BASE_URL: "https://short.url"
+  PORT: "8080"
+  REDIS_ADDR: "redis-service:6379"
+  DB_HOST: "postgres-service"
+  DB_PORT: "5432"
+  DB_USER: "urlshortener"
+  DB_NAME: "urlshortener"
+  DB_SSL_MODE: "disable"
+  LOG_LEVEL: "info"

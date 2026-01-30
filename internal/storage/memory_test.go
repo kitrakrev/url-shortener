@@ -100,6 +100,78 @@ func TestMemoryStore_Concurrency(t *testing.T) {
 	}
 }
 
+func TestMemoryStore_IncrementAccess_NonExistent(t *testing.T) {
+	store := NewMemoryStore()
+
+	// Incrementing access on a non-existent key should not panic or create an entry
+	store.IncrementAccess("nonexistent")
+
+	_, err := store.Get("nonexistent")
+	if err != ErrNotFound {
+		t.Errorf("Expected ErrNotFound after incrementing non-existent key, got: %v", err)
+	}
+}
+
+func TestMemoryStore_SaveEmptyShortCode(t *testing.T) {
+	store := NewMemoryStore()
+
+	err := store.Save("", "https://example.com")
+	if err != nil {
+		t.Errorf("Saving with empty short code should succeed (no validation at storage level), got: %v", err)
+	}
+
+	record, err := store.Get("")
+	if err != nil {
+		t.Errorf("Failed to retrieve empty short code entry: %v", err)
+	}
+	if record.OriginalURL != "https://example.com" {
+		t.Errorf("Expected https://example.com, got %s", record.OriginalURL)
+	}
+}
+
+func TestMemoryStore_GetNextID_Sequential(t *testing.T) {
+	store := NewMemoryStore()
+
+	first := store.GetNextID()
+	second := store.GetNextID()
+	third := store.GetNextID()
+
+	if second != first+1 || third != first+2 {
+		t.Errorf("Expected sequential IDs, got %d, %d, %d", first, second, third)
+	}
+}
+
+func BenchmarkMemoryStore_Save(b *testing.B) {
+	store := NewMemoryStore()
+	for i := 0; i < b.N; i++ {
+		id := store.GetNextID()
+		code := Encode(id)
+		store.Save(code, "https://example.com/"+code)
+	}
+}
+
+func BenchmarkMemoryStore_Get(b *testing.B) {
+	store := NewMemoryStore()
+	// Pre-populate
+	for i := 0; i < 10000; i++ {
+		id := store.GetNextID()
+		code := Encode(id)
+		store.Save(code, "https://example.com/"+code)
+	}
+
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		store.Get(Encode(uint64(i%10000) + 1))
+	}
+}
+
+func BenchmarkMemoryStore_GetNextID(b *testing.B) {
+	store := NewMemoryStore()
+	for i := 0; i < b.N; i++ {
+		store.GetNextID()
+	}
+}
+
 // Encode is copied from hash package for testing
 const base62Chars = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
 
