@@ -10,16 +10,8 @@ import (
 	"github.com/go-redis/redis/v8"
 )
 
-var ErrNotFound = errors.New("URL not found in cache")
-
-// CacheConfig holds Redis cache configuration
-type CacheConfig struct {
-	Addr         string
-	Password     string
-	DB           int
-	PoolSize     int
-	MinIdleConns int
-}
+// ErrCacheMiss is returned when a URL is not found in the cache
+var ErrCacheMiss = errors.New("URL not found in cache")
 
 // URLCache implements URL caching using Redis
 type URLCache struct {
@@ -65,7 +57,7 @@ func (c *URLCache) Get(ctx context.Context, shortCode string) (*CachedURL, error
 	data, err := c.client.Get(ctx, key).Bytes()
 	if err != nil {
 		if errors.Is(err, redis.Nil) {
-			return nil, ErrNotFound
+			return nil, ErrCacheMiss
 		}
 		return nil, fmt.Errorf("failed to get from cache: %w", err)
 	}
