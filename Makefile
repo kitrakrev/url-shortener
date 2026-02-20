@@ -1,80 +1,59 @@
-.PHONY: build run test clean docker-build docker-run deploy-aws deploy-k8s dev
+.PHONY: build up down up-monitoring dev test test-race test-load test-stress migrate seed lint fmt clean health
 
 BINARY_NAME=url-shortener
 DOCKER_IMAGE=url-shortener:latest
-AWS_REGION=us-east-1
-K8S_NAMESPACE=url-shortener
 
-# Build the binary
 build:
 	go build -o bin/$(BINARY_NAME) ./cmd/server
 
-# Run locally
-run:
-	go run ./cmd/server
+up:
+	docker compose up --build -d
 
-# Run with hot reload (requires air)
+up-monitoring:
+	docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up --build -d
+
+down:
+	docker compose down -v
+
 dev:
 	air -c .air.toml
 
-# Run tests
 test:
 	go test -v ./...
 
-# Run with race detector
 test-race:
 	go test -race -v ./...
 
-# Clean build artifacts
-clean:
-	rm -rf bin/
-	docker rmi $(DOCKER_IMAGE) 2>/dev/null || true
+test-load:
+	@echo "Running load test (1000 req/s for 30s)..."
+	go test -v -tags=load -run TestLoad ./tests/ -timeout 60s
 
-# Docker commands
-docker-build:
-	docker build -t $(DOCKER_IMAGE) .
+test-stress:
+	@echo "Running stress test (ramp to 10000 req/s)..."
+	go test -v -tags=stress -run TestStress ./tests/ -timeout 120s
 
-docker-run: docker-build
-	docker run -p 8080:8080 $(DOCKER_IMAGE)
+migrate:
+	@echo "Applying migrations..."
+	docker compose exec postgres psql -U urlshortener -d urlshortener -f /docker-entrypoint-initdb.d/init.sql
 
-docker-compose-up:
-	docker-compose up --build -d
+seed:
+	@echo "Seeding sample data..."
+	@for i in $$(seq 1 20); do \
+		curl -s -X POST http://localhost:8080/api/shorten \
+			-H "Content-Type: application/json" \
+			-d "{\"url\":\"https://example.com/page/$$i\"}" > /dev/null; \
+	done
+	@echo "Seeded 20 sample URLs"
 
-docker-compose-down:
-	docker-compose down
-
-# Kubernetes commands
-deploy-k8s:
-	kubectl apply -f deployments/k8s/namespace.yaml
-	kubectl apply -f deployments/k8s/configmap.yaml
-	kubectl apply -f deployments/k8s/deployment.yaml
-	kubectl apply -f deployments/k8s/service.yaml
-	kubectl apply -f deployments/k8s/hpa.yaml
-
-delete-k8s:
-	kubectl delete -f deployments/k8s/
-
-# AWS ECS deployment
-deploy-aws:
-	@echo "Deploying to AWS ECS..."
-	aws ecs update-service --cluster url-shortener-cluster --service url-shortener-service --force-new-deployment --region $(AWS_REGION)
-
-# Load testing
-load-test:
-	@echo "Running load test with hey..."
-	hey -z 30s -c 100 -m POST -H "Content-Type: application/json" -d '{"url":"https://example.com/test"}' http://localhost:8080/api/shorten
-
-# Health check
-health:
-	curl -s http://localhost:8080/health | jq .
-
-# Format code
 fmt:
 	go fmt ./...
 
-# Lint
 lint:
 	golangci-lint run
 
-# All checks
-check: fmt lint test
+clean:
+	rm -rf bin/
+	docker compose down -v --rmi local 2>/dev/null || true
+
+health:
+	curl -s http://localhost:8080/health | python3 -m json.tool
